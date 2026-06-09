@@ -1,6 +1,6 @@
 // ============================================================
 // GSLIDE Translator - Google Slides Translation Script
-// Version: 1.1.0
+// Version: 1.2.0
 // Translates text in slides preserving all formatting
 // ============================================================
 
@@ -145,91 +145,77 @@ function translateGroup(group, sourceLang, targetLang) {
 }
 
 function translateTextRange(textRange, sourceLang, targetLang) {
-  var paragraphs = textRange.getParagraphs();
+  var fullString = textRange.asString();
+  if (fullString.trim().length === 0) return;
+
+  // Use getRuns() on the full textRange to get non-overlapping runs
+  var runs = textRange.getRuns();
   var allRuns = [];
 
-  for (var p = 0; p < paragraphs.length; p++) {
-    var paragraph = paragraphs[p];
-    var pRange = paragraph.getRange();
-    var paragraphStyle = pRange.getParagraphStyle();
-    var runs = pRange.getRuns();
+  for (var r = 0; r < runs.length; r++) {
+    var run = runs[r];
+    var text = run.asString();
+    var style = run.getTextStyle();
 
-    for (var r = 0; r < runs.length; r++) {
-      var run = runs[r];
-      var text = run.asString();
-      var style = run.getTextStyle();
-
-      allRuns.push({
-        text: text,
-        fontFamily: style.getFontFamily(),
-        fontSize: style.getFontSize(),
-        bold: style.isBold(),
-        italic: style.isItalic(),
-        underline: style.isUnderline(),
-        strikethrough: style.isStrikethrough(),
-        foregroundColor: style.getForegroundColor(),
-        hasBackground: style.getBackgroundColor() !== null,
-        backgroundColor: style.getBackgroundColor(),
-        link: style.getLink(),
-        paragraphIndex: p,
-        paragraphAlignment: paragraphStyle.getParagraphAlignment(),
-        lineSpacing: paragraphStyle.getLineSpacing(),
-        spaceAbove: paragraphStyle.getSpaceAbove(),
-        spaceBelow: paragraphStyle.getSpaceBelow(),
-        indentStart: paragraphStyle.getIndentStart(),
-        indentEnd: paragraphStyle.getIndentEnd(),
-        indentFirstLine: paragraphStyle.getIndentFirstLine()
-      });
-    }
+    allRuns.push({
+      originalText: text,
+      translatedText: text,
+      fontFamily: style.getFontFamily(),
+      fontSize: style.getFontSize(),
+      bold: style.isBold(),
+      italic: style.isItalic(),
+      underline: style.isUnderline(),
+      strikethrough: style.isStrikethrough(),
+      foregroundColor: style.getForegroundColor(),
+      hasBackground: style.getBackgroundColor() !== null,
+      backgroundColor: style.getBackgroundColor(),
+      link: style.getLink()
+    });
   }
 
   if (allRuns.length === 0) return;
 
-  // Translate each run individually, skip whitespace/newline-only
+  // Translate each run, skip whitespace/newline-only
   for (var i = 0; i < allRuns.length; i++) {
-    var originalText = allRuns[i].text;
-    if (originalText.replace(/\n/g, '').trim().length === 0) continue;
+    var originalText = allRuns[i].originalText;
+    var stripped = originalText.replace(/\n/g, '').trim();
+    if (stripped.length === 0) continue;
 
     var hasNewline = originalText.endsWith('\n');
     var textToTranslate = hasNewline ? originalText.slice(0, -1) : originalText;
 
     if (textToTranslate.trim().length > 0) {
-      allRuns[i].text = LanguageApp.translate(textToTranslate, sourceLang, targetLang) + (hasNewline ? '\n' : '');
+      var translated = LanguageApp.translate(textToTranslate, sourceLang, targetLang);
+      allRuns[i].translatedText = translated + (hasNewline ? '\n' : '');
     }
   }
 
-  // Build the full translated string
+  // Build full translated string, strip the trailing \n that Slides manages
   var fullText = '';
   for (var i = 0; i < allRuns.length; i++) {
-    fullText += allRuns[i].text;
+    fullText += allRuns[i].translatedText;
   }
-
-  // Remove trailing newline that Slides adds automatically
   if (fullText.endsWith('\n')) {
     fullText = fullText.slice(0, -1);
   }
 
-  // Replace all text at once (avoids duplication from appendText)
+  // Replace all text in one shot
   textRange.setText(fullText);
 
-  // Now reapply formatting to each run by character position
+  // Reapply formatting by offset
   var offset = 0;
   for (var i = 0; i < allRuns.length; i++) {
     var runData = allRuns[i];
-    var runText = runData.text;
+    var runText = runData.translatedText;
 
-    // The last run's trailing \n is implicit in Slides, don't count it
+    // Last run trailing \n is implicit
     var isLastRun = (i === allRuns.length - 1);
     var runLength = runText.length;
     if (isLastRun && runText.endsWith('\n')) {
-      runLength = runLength - 1;
+      runLength--;
     }
 
-    if (runLength <= 0) {
-      offset += runText.length;
-      if (isLastRun && runText.endsWith('\n')) offset--;
-      continue;
-    }
+    if (runLength <= 0) continue;
 
     var endPos = offset + runLength;
     var totalLength = textRange.asString().length;
@@ -247,7 +233,6 @@ function translateTextRange(textRange, sourceLang, targetLang) {
     if (runData.strikethrough !== null) style.setStrikethrough(runData.strikethrough);
     if (runData.foregroundColor) style.setForegroundColor(runData.foregroundColor);
 
-    // Only set background if original had one; otherwise clear it
     if (runData.hasBackground && runData.backgroundColor) {
       style.setBackgroundColor(runData.backgroundColor);
     } else {
@@ -257,16 +242,6 @@ function translateTextRange(textRange, sourceLang, targetLang) {
     if (runData.link) {
       style.setLinkUrl(runData.link.getUrl());
     }
-
-    // Restore paragraph style
-    var pStyle = range.getParagraphStyle();
-    if (runData.paragraphAlignment) pStyle.setParagraphAlignment(runData.paragraphAlignment);
-    if (runData.lineSpacing) pStyle.setLineSpacing(runData.lineSpacing);
-    if (runData.spaceAbove) pStyle.setSpaceAbove(runData.spaceAbove);
-    if (runData.spaceBelow) pStyle.setSpaceBelow(runData.spaceBelow);
-    if (runData.indentStart) pStyle.setIndentStart(runData.indentStart);
-    if (runData.indentEnd) pStyle.setIndentEnd(runData.indentEnd);
-    if (runData.indentFirstLine) pStyle.setIndentFirstLine(runData.indentFirstLine);
 
     offset = endPos;
   }
