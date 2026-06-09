@@ -1,0 +1,262 @@
+# GSLIDE Translator - Changelog
+
+All versions are tracked here. You can roll back to any previous version by copying the corresponding code from the version snapshots below.
+
+---
+
+## [1.0.0] - 2026-06-09
+
+### Features
+- Custom menu "Translate" added to Google Slides UI
+- English → Portuguese translation (via Google Translate / LanguageApp)
+- Translate all slides at once or current slide only
+- Preserves all text formatting:
+  - Font family and size
+  - Bold, italic, underline, strikethrough
+  - Text color (foreground and background)
+  - Hyperlinks
+  - Paragraph alignment, line spacing, indentation
+- Handles shapes, tables, and grouped elements
+- Confirmation dialog before translating all slides
+- Designed to easily add more language pairs in future
+
+### How to add a new language
+1. Add entry to `LANGUAGES` object in `Code.gs`
+2. Add a `translate_<key>()` function
+3. Add a `translateCurrent_<key>()` function
+4. The menu auto-builds from the `LANGUAGES` object
+
+### Code Snapshot (v1.0.0)
+<details>
+<summary>Click to expand full Code.gs for v1.0.0</summary>
+
+```javascript
+// ============================================================
+// GSLIDE Translator - Google Slides Translation Script
+// Version: 1.0.0
+// Translates text in slides preserving all formatting
+// ============================================================
+
+var LANGUAGES = {
+  'en_to_pt': { source: 'en', target: 'pt', label: 'English → Portuguese' }
+};
+
+function onOpen() {
+  var ui = SlidesApp.getUi();
+  var menu = ui.createMenu('Translate');
+
+  Object.keys(LANGUAGES).forEach(function(key) {
+    menu.addItem(LANGUAGES[key].label, 'translate_' + key);
+  });
+
+  menu.addSeparator();
+  menu.addItem('Translate current slide only...', 'showSlideMenu');
+  menu.addToUi();
+}
+
+function translate_en_to_pt() {
+  translatePresentation('en', 'pt');
+}
+
+function showSlideMenu() {
+  var ui = SlidesApp.getUi();
+  var result = ui.alert(
+    'Translate Current Slide',
+    'Choose a translation pair from the Translate menu.\nUse "Translate current slide only" options.',
+    ui.ButtonSet.OK
+  );
+}
+
+function translateCurrent_en_to_pt() {
+  translateCurrentSlide('en', 'pt');
+}
+
+function translatePresentation(sourceLang, targetLang) {
+  var presentation = SlidesApp.getActivePresentation();
+  var slides = presentation.getSlides();
+  var ui = SlidesApp.getUi();
+
+  var confirm = ui.alert(
+    'Translate All Slides',
+    'This will translate all text from ' + sourceLang.toUpperCase() +
+    ' to ' + targetLang.toUpperCase() + '.\n\n' +
+    'Total slides: ' + slides.length + '\n\n' +
+    'Make sure you have a backup or can use version history to revert.',
+    ui.ButtonSet.OK_CANCEL
+  );
+
+  if (confirm !== ui.Button.OK) return;
+
+  var count = 0;
+  for (var i = 0; i < slides.length; i++) {
+    count += translateSlide(slides[i], sourceLang, targetLang);
+  }
+
+  ui.alert('Done!', 'Translated ' + count + ' text elements across ' + slides.length + ' slides.', ui.ButtonSet.OK);
+}
+
+function translateCurrentSlide(sourceLang, targetLang) {
+  var presentation = SlidesApp.getActivePresentation();
+  var selection = presentation.getSelection();
+  var currentPage = selection.getCurrentPage();
+
+  if (!currentPage) {
+    SlidesApp.getUi().alert('Error', 'Could not determine the current slide.', SlidesApp.getUi().ButtonSet.OK);
+    return;
+  }
+
+  var count = translateSlide(currentPage, sourceLang, targetLang);
+  SlidesApp.getUi().alert('Done!', 'Translated ' + count + ' text elements on this slide.', SlidesApp.getUi().ButtonSet.OK);
+}
+
+function translateSlide(slide, sourceLang, targetLang) {
+  var elements = slide.getPageElements();
+  var count = 0;
+
+  for (var i = 0; i < elements.length; i++) {
+    var element = elements[i];
+
+    if (element.getPageElementType() === SlidesApp.PageElementType.SHAPE) {
+      var shape = element.asShape();
+      if (shape.getText().asString().trim().length > 0) {
+        translateTextRange(shape.getText(), sourceLang, targetLang);
+        count++;
+      }
+    } else if (element.getPageElementType() === SlidesApp.PageElementType.TABLE) {
+      var table = element.asTable();
+      count += translateTable(table, sourceLang, targetLang);
+    } else if (element.getPageElementType() === SlidesApp.PageElementType.GROUP) {
+      var group = element.asGroup();
+      count += translateGroup(group, sourceLang, targetLang);
+    }
+  }
+
+  return count;
+}
+
+function translateTable(table, sourceLang, targetLang) {
+  var count = 0;
+  for (var row = 0; row < table.getNumRows(); row++) {
+    for (var col = 0; col < table.getNumColumns(); col++) {
+      var cell = table.getCell(row, col);
+      var textRange = cell.getText();
+      if (textRange.asString().trim().length > 0) {
+        translateTextRange(textRange, sourceLang, targetLang);
+        count++;
+      }
+    }
+  }
+  return count;
+}
+
+function translateGroup(group, sourceLang, targetLang) {
+  var children = group.getChildren();
+  var count = 0;
+
+  for (var i = 0; i < children.length; i++) {
+    var child = children[i];
+    if (child.getPageElementType() === SlidesApp.PageElementType.SHAPE) {
+      var shape = child.asShape();
+      if (shape.getText().asString().trim().length > 0) {
+        translateTextRange(shape.getText(), sourceLang, targetLang);
+        count++;
+      }
+    }
+  }
+
+  return count;
+}
+
+function translateTextRange(textRange, sourceLang, targetLang) {
+  var paragraphs = textRange.getParagraphs();
+  var allRuns = [];
+
+  for (var p = 0; p < paragraphs.length; p++) {
+    var paragraph = paragraphs[p];
+    var paragraphStyle = paragraph.getRange().getParagraphStyle();
+    var runs = paragraph.getRange().getRuns();
+
+    for (var r = 0; r < runs.length; r++) {
+      var run = runs[r];
+      var text = run.asString();
+      var style = run.getTextStyle();
+
+      allRuns.push({
+        text: text,
+        fontFamily: style.getFontFamily(),
+        fontSize: style.getFontSize(),
+        bold: style.isBold(),
+        italic: style.isItalic(),
+        underline: style.isUnderline(),
+        strikethrough: style.isStrikethrough(),
+        foregroundColor: style.getForegroundColor(),
+        backgroundColor: style.getBackgroundColor(),
+        link: style.getLink(),
+        paragraphIndex: p,
+        paragraphAlignment: paragraphStyle.getParagraphAlignment(),
+        lineSpacing: paragraphStyle.getLineSpacing(),
+        spaceAbove: paragraphStyle.getSpaceAbove(),
+        spaceBelow: paragraphStyle.getSpaceBelow(),
+        indentStart: paragraphStyle.getIndentStart(),
+        indentEnd: paragraphStyle.getIndentEnd(),
+        indentFirstLine: paragraphStyle.getIndentFirstLine()
+      });
+    }
+  }
+
+  if (allRuns.length === 0) return;
+
+  for (var i = 0; i < allRuns.length; i++) {
+    var originalText = allRuns[i].text;
+    if (originalText.trim().length === 0) continue;
+
+    var hasNewline = originalText.endsWith('\n');
+    var textToTranslate = hasNewline ? originalText.slice(0, -1) : originalText;
+
+    if (textToTranslate.trim().length > 0) {
+      allRuns[i].text = LanguageApp.translate(textToTranslate, sourceLang, targetLang) + (hasNewline ? '\n' : '');
+    }
+  }
+
+  textRange.clear();
+
+  for (var i = 0; i < allRuns.length; i++) {
+    var runData = allRuns[i];
+    var insertedText = runData.text;
+
+    if (insertedText.length === 0) continue;
+
+    var startIndex = textRange.asString().length - 1;
+    if (startIndex < 0) startIndex = 0;
+
+    textRange.appendText(insertedText);
+
+    var endIndex = textRange.asString().length - 1;
+    var insertedRange = textRange.getRange(startIndex, endIndex);
+    var style = insertedRange.getTextStyle();
+
+    if (runData.fontFamily) style.setFontFamily(runData.fontFamily);
+    if (runData.fontSize) style.setFontSize(runData.fontSize);
+    if (runData.bold !== null) style.setBold(runData.bold);
+    if (runData.italic !== null) style.setItalic(runData.italic);
+    if (runData.underline !== null) style.setUnderline(runData.underline);
+    if (runData.strikethrough !== null) style.setStrikethrough(runData.strikethrough);
+    if (runData.foregroundColor) style.setForegroundColor(runData.foregroundColor);
+    if (runData.backgroundColor) style.setBackgroundColor(runData.backgroundColor);
+    if (runData.link) style.setLinkUrl(runData.link.getUrl());
+
+    var pStyle = insertedRange.getParagraphStyle();
+    if (runData.paragraphAlignment) pStyle.setParagraphAlignment(runData.paragraphAlignment);
+    if (runData.lineSpacing) pStyle.setLineSpacing(runData.lineSpacing);
+    if (runData.spaceAbove) pStyle.setSpaceAbove(runData.spaceAbove);
+    if (runData.spaceBelow) pStyle.setSpaceBelow(runData.spaceBelow);
+    if (runData.indentStart) pStyle.setIndentStart(runData.indentStart);
+    if (runData.indentEnd) pStyle.setIndentEnd(runData.indentEnd);
+    if (runData.indentFirstLine) pStyle.setIndentFirstLine(runData.indentFirstLine);
+  }
+}
+```
+
+</details>
+
+---
