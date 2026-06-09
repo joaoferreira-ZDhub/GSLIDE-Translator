@@ -1,6 +1,6 @@
 // ============================================================
 // GSLIDE Translator - Google Slides Translation Script
-// Version: 1.0.0
+// Version: 1.1.0
 // Translates text in slides preserving all formatting
 // ============================================================
 
@@ -148,11 +148,11 @@ function translateTextRange(textRange, sourceLang, targetLang) {
   var paragraphs = textRange.getParagraphs();
   var allRuns = [];
 
-  // Collect all runs with their formatting
   for (var p = 0; p < paragraphs.length; p++) {
     var paragraph = paragraphs[p];
-    var paragraphStyle = paragraph.getRange().getParagraphStyle();
-    var runs = paragraph.getRange().getRuns();
+    var pRange = paragraph.getRange();
+    var paragraphStyle = pRange.getParagraphStyle();
+    var runs = pRange.getRuns();
 
     for (var r = 0; r < runs.length; r++) {
       var run = runs[r];
@@ -168,6 +168,7 @@ function translateTextRange(textRange, sourceLang, targetLang) {
         underline: style.isUnderline(),
         strikethrough: style.isStrikethrough(),
         foregroundColor: style.getForegroundColor(),
+        hasBackground: style.getBackgroundColor() !== null,
         backgroundColor: style.getBackgroundColor(),
         link: style.getLink(),
         paragraphIndex: p,
@@ -184,13 +185,11 @@ function translateTextRange(textRange, sourceLang, targetLang) {
 
   if (allRuns.length === 0) return;
 
-  // Translate each run's text
+  // Translate each run individually, skip whitespace/newline-only
   for (var i = 0; i < allRuns.length; i++) {
     var originalText = allRuns[i].text;
-    // Skip whitespace-only or newline-only runs
-    if (originalText.trim().length === 0) continue;
+    if (originalText.replace(/\n/g, '').trim().length === 0) continue;
 
-    // Remove trailing newline for translation, add it back after
     var hasNewline = originalText.endsWith('\n');
     var textToTranslate = hasNewline ? originalText.slice(0, -1) : originalText;
 
@@ -199,26 +198,47 @@ function translateTextRange(textRange, sourceLang, targetLang) {
     }
   }
 
-  // Clear existing text
-  textRange.clear();
+  // Build the full translated string
+  var fullText = '';
+  for (var i = 0; i < allRuns.length; i++) {
+    fullText += allRuns[i].text;
+  }
 
-  // Rebuild text with formatting
+  // Remove trailing newline that Slides adds automatically
+  if (fullText.endsWith('\n')) {
+    fullText = fullText.slice(0, -1);
+  }
+
+  // Replace all text at once (avoids duplication from appendText)
+  textRange.setText(fullText);
+
+  // Now reapply formatting to each run by character position
+  var offset = 0;
   for (var i = 0; i < allRuns.length; i++) {
     var runData = allRuns[i];
-    var insertedText = runData.text;
+    var runText = runData.text;
 
-    if (insertedText.length === 0) continue;
+    // The last run's trailing \n is implicit in Slides, don't count it
+    var isLastRun = (i === allRuns.length - 1);
+    var runLength = runText.length;
+    if (isLastRun && runText.endsWith('\n')) {
+      runLength = runLength - 1;
+    }
 
-    var startIndex = textRange.asString().length - 1; // -1 because of trailing \n
-    if (startIndex < 0) startIndex = 0;
+    if (runLength <= 0) {
+      offset += runText.length;
+      if (isLastRun && runText.endsWith('\n')) offset--;
+      continue;
+    }
 
-    textRange.appendText(insertedText);
+    var endPos = offset + runLength;
+    var totalLength = textRange.asString().length;
+    if (endPos > totalLength) endPos = totalLength;
+    if (offset >= totalLength) break;
 
-    var endIndex = textRange.asString().length - 1;
-    var insertedRange = textRange.getRange(startIndex, endIndex);
-    var style = insertedRange.getTextStyle();
+    var range = textRange.getRange(offset, endPos);
+    var style = range.getTextStyle();
 
-    // Restore formatting
     if (runData.fontFamily) style.setFontFamily(runData.fontFamily);
     if (runData.fontSize) style.setFontSize(runData.fontSize);
     if (runData.bold !== null) style.setBold(runData.bold);
@@ -226,11 +246,20 @@ function translateTextRange(textRange, sourceLang, targetLang) {
     if (runData.underline !== null) style.setUnderline(runData.underline);
     if (runData.strikethrough !== null) style.setStrikethrough(runData.strikethrough);
     if (runData.foregroundColor) style.setForegroundColor(runData.foregroundColor);
-    if (runData.backgroundColor) style.setBackgroundColor(runData.backgroundColor);
-    if (runData.link) style.setLinkUrl(runData.link.getUrl());
+
+    // Only set background if original had one; otherwise clear it
+    if (runData.hasBackground && runData.backgroundColor) {
+      style.setBackgroundColor(runData.backgroundColor);
+    } else {
+      style.setBackgroundColorTransparent();
+    }
+
+    if (runData.link) {
+      style.setLinkUrl(runData.link.getUrl());
+    }
 
     // Restore paragraph style
-    var pStyle = insertedRange.getParagraphStyle();
+    var pStyle = range.getParagraphStyle();
     if (runData.paragraphAlignment) pStyle.setParagraphAlignment(runData.paragraphAlignment);
     if (runData.lineSpacing) pStyle.setLineSpacing(runData.lineSpacing);
     if (runData.spaceAbove) pStyle.setSpaceAbove(runData.spaceAbove);
@@ -238,5 +267,7 @@ function translateTextRange(textRange, sourceLang, targetLang) {
     if (runData.indentStart) pStyle.setIndentStart(runData.indentStart);
     if (runData.indentEnd) pStyle.setIndentEnd(runData.indentEnd);
     if (runData.indentFirstLine) pStyle.setIndentFirstLine(runData.indentFirstLine);
+
+    offset = endPos;
   }
 }
