@@ -1,11 +1,12 @@
 // ============================================================
 // GSLIDE Translator - Google Slides Translation Script
-// Version: 2.0.0
+// Version: 2.1.0
 // Translates text run-by-run in reverse, preserving formatting
 // ============================================================
 
 var LANGUAGES = {
-  'en_to_pt': { source: 'en', target: 'pt', label: 'English → Portuguese' }
+  'en_to_pt': { source: 'en', target: 'pt', label: 'English → Portuguese' },
+  'es_to_pt': { source: 'es', target: 'pt', label: 'Spanish → Portuguese' }
 };
 
 function onOpen() {
@@ -17,7 +18,8 @@ function onOpen() {
   });
 
   menu.addSeparator();
-  menu.addItem('Translate current slide only (EN → PT)', 'translateCurrent_en_to_pt');
+  menu.addItem('Current slide only (EN → PT)', 'translateCurrent_en_to_pt');
+  menu.addItem('Current slide only (ES → PT)', 'translateCurrent_es_to_pt');
   menu.addToUi();
 }
 
@@ -25,8 +27,16 @@ function translate_en_to_pt() {
   translatePresentation('en', 'pt');
 }
 
+function translate_es_to_pt() {
+  translatePresentation('es', 'pt');
+}
+
 function translateCurrent_en_to_pt() {
   translateCurrentSlide('en', 'pt');
+}
+
+function translateCurrent_es_to_pt() {
+  translateCurrentSlide('es', 'pt');
 }
 
 function translatePresentation(sourceLang, targetLang) {
