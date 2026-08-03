@@ -1,0 +1,7 @@
+# Backups locais — snapshots de versão ficam no CHANGELOG.md
+*.bkp
+*.bak
+"* copy"*
+
+# macOS
+.DS_Store

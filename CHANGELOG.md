@@ -4,6 +4,168 @@ All versions are tracked here. You can roll back to any previous version by copy
 
 ---
 
+## [CodeDocs 1.0.0] - 2026-08-03
+
+### Features
+- **New file `CodeDocs.gs`** — Google Docs translator, a companion to the Slides script
+- Translates **sentence by sentence**, replacing each sentence in place via `editAsText()` + `deleteText()` / `insertText()` so Docs preserves the original font and formatting
+- Covers paragraphs, list items, and table cells
+- Same three language pairs as Slides: EN→PT, EN→ES, ES→PT
+- `splitSentences()` splits on `.` `!` `?` followed by a space or end of text, keeping formatting boundaries inside a sentence intact
+
+### Deployment note
+`Code.gs` (Slides) and `CodeDocs.gs` (Docs) **must live in separate Apps Script projects**. A project binds to a single host app, and both files define `onOpen()`. Pasting `CodeDocs.gs` into the Slides project produces:
+`Exception: Cannot call DocumentApp.getUi() from this context.`
+
+---
+
+## [2.3.0] - 2026-07-23
+
+### Bug Fixes
+- **Fixed `Unexpected error while getting the method or property getText on object SlidesApp.Shape`** — some shapes (images, lines, video placeholders, etc.) do not support text. `getText()` on them threw and aborted the whole translation run.
+- Added `translateShape()` helper that wraps `getText()` in a try/catch and skips shapes without text. Both direct shapes and shapes inside groups now go through it.
+
+---
+
+## [2.2.0] - 2026-07-02
+
+### Features
+- **Added English → Spanish translation** (`en_to_es`) — full presentation and current slide only
+- Menu now shows three language pairs: EN→PT, EN→ES, ES→PT
+
+### Code Snapshot (v2.2.0)
+<details>
+<summary>Click to expand full Code.gs for v2.2.0</summary>
+
+```javascript
+// ============================================================
+// GSLIDE Translator - Google Slides Translation Script
+// Version: 2.2.0
+// Translates text run-by-run in reverse, preserving formatting
+// ============================================================
+
+var LANGUAGES = {
+  'en_to_pt': { source: 'en', target: 'pt', label: 'English → Portuguese' },
+  'en_to_es': { source: 'en', target: 'es', label: 'English → Spanish' },
+  'es_to_pt': { source: 'es', target: 'pt', label: 'Spanish → Portuguese' }
+};
+
+function onOpen() {
+  var ui = SlidesApp.getUi();
+  var menu = ui.createMenu('Translate');
+
+  Object.keys(LANGUAGES).forEach(function(key) {
+    menu.addItem(LANGUAGES[key].label, 'translate_' + key);
+  });
+
+  menu.addSeparator();
+  menu.addItem('Current slide only (EN → PT)', 'translateCurrent_en_to_pt');
+  menu.addItem('Current slide only (EN → ES)', 'translateCurrent_en_to_es');
+  menu.addItem('Current slide only (ES → PT)', 'translateCurrent_es_to_pt');
+  menu.addToUi();
+}
+
+function translate_en_to_pt() {
+  translatePresentation('en', 'pt');
+}
+
+function translate_en_to_es() {
+  translatePresentation('en', 'es');
+}
+
+function translate_es_to_pt() {
+  translatePresentation('es', 'pt');
+}
+
+function translateCurrent_en_to_pt() {
+  translateCurrentSlide('en', 'pt');
+}
+
+function translateCurrent_en_to_es() {
+  translateCurrentSlide('en', 'es');
+}
+
+function translateCurrent_es_to_pt() {
+  translateCurrentSlide('es', 'pt');
+}
+
+function translatePresentation(sourceLang, targetLang) {
+  var presentation = SlidesApp.getActivePresentation();
+  var slides = presentation.getSlides();
+
+  for (var i = 0; i < slides.length; i++) {
+    translateSlide(slides[i], sourceLang, targetLang);
+  }
+
+  SlidesApp.getUi().alert('Done! Translated ' + slides.length + ' slides.');
+}
+
+function translateCurrentSlide(sourceLang, targetLang) {
+  var presentation = SlidesApp.getActivePresentation();
+  var selection = presentation.getSelection();
+  var currentPage = selection.getCurrentPage();
+
+  if (!currentPage) {
+    SlidesApp.getUi().alert('Could not determine the current slide.');
+    return;
+  }
+
+  translateSlide(currentPage, sourceLang, targetLang);
+  SlidesApp.getUi().alert('Done! Current slide translated.');
+}
+
+function translateSlide(slide, sourceLang, targetLang) {
+  var elements = slide.getPageElements();
+
+  for (var i = 0; i < elements.length; i++) {
+    var element = elements[i];
+
+    if (element.getPageElementType() === SlidesApp.PageElementType.SHAPE) {
+      translateTextRange(element.asShape().getText(), sourceLang, targetLang);
+    } else if (element.getPageElementType() === SlidesApp.PageElementType.TABLE) {
+      var table = element.asTable();
+      for (var r = 0; r < table.getNumRows(); r++) {
+        for (var c = 0; c < table.getNumColumns(); c++) {
+          translateTextRange(table.getCell(r, c).getText(), sourceLang, targetLang);
+        }
+      }
+    } else if (element.getPageElementType() === SlidesApp.PageElementType.GROUP) {
+      var children = element.asGroup().getChildren();
+      for (var g = 0; g < children.length; g++) {
+        if (children[g].getPageElementType() === SlidesApp.PageElementType.SHAPE) {
+          translateTextRange(children[g].asShape().getText(), sourceLang, targetLang);
+        }
+      }
+    }
+  }
+}
+
+function translateTextRange(textRange, sourceLang, targetLang) {
+  var runs = textRange.getRuns();
+
+  for (var k = runs.length - 1; k >= 0; k--) {
+    var run = runs[k];
+    var originalText = run.asString();
+
+    if (!originalText || originalText.trim() === '' || originalText.trim() === '\n') continue;
+
+    var translated = LanguageApp.translate(originalText, sourceLang, targetLang);
+    run.setText(translated);
+  }
+}
+```
+
+</details>
+
+---
+
+## [2.1.0] - 2026-06-09
+
+### Features
+- **Added Spanish → Portuguese translation** (`es_to_pt`) — full presentation and current slide only
+
+---
+
 ## [2.0.0] - 2026-06-09
 
 ### Breaking Change — Complete rewrite of translation core
