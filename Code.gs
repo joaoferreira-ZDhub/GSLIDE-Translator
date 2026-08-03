@@ -1,11 +1,12 @@
 // ============================================================
 // GSLIDE Translator - Google Slides Translation Script
-// Version: 2.1.0
+// Version: 2.3.0
 // Translates text run-by-run in reverse, preserving formatting
 // ============================================================
 
 var LANGUAGES = {
   'en_to_pt': { source: 'en', target: 'pt', label: 'English → Portuguese' },
+  'en_to_es': { source: 'en', target: 'es', label: 'English → Spanish' },
   'es_to_pt': { source: 'es', target: 'pt', label: 'Spanish → Portuguese' }
 };
 
@@ -19,6 +20,7 @@ function onOpen() {
 
   menu.addSeparator();
   menu.addItem('Current slide only (EN → PT)', 'translateCurrent_en_to_pt');
+  menu.addItem('Current slide only (EN → ES)', 'translateCurrent_en_to_es');
   menu.addItem('Current slide only (ES → PT)', 'translateCurrent_es_to_pt');
   menu.addToUi();
 }
@@ -27,12 +29,20 @@ function translate_en_to_pt() {
   translatePresentation('en', 'pt');
 }
 
+function translate_en_to_es() {
+  translatePresentation('en', 'es');
+}
+
 function translate_es_to_pt() {
   translatePresentation('es', 'pt');
 }
 
 function translateCurrent_en_to_pt() {
   translateCurrentSlide('en', 'pt');
+}
+
+function translateCurrent_en_to_es() {
+  translateCurrentSlide('en', 'es');
 }
 
 function translateCurrent_es_to_pt() {
@@ -71,7 +81,7 @@ function translateSlide(slide, sourceLang, targetLang) {
     var element = elements[i];
 
     if (element.getPageElementType() === SlidesApp.PageElementType.SHAPE) {
-      translateTextRange(element.asShape().getText(), sourceLang, targetLang);
+      translateShape(element.asShape(), sourceLang, targetLang);
     } else if (element.getPageElementType() === SlidesApp.PageElementType.TABLE) {
       var table = element.asTable();
       for (var r = 0; r < table.getNumRows(); r++) {
@@ -83,11 +93,24 @@ function translateSlide(slide, sourceLang, targetLang) {
       var children = element.asGroup().getChildren();
       for (var g = 0; g < children.length; g++) {
         if (children[g].getPageElementType() === SlidesApp.PageElementType.SHAPE) {
-          translateTextRange(children[g].asShape().getText(), sourceLang, targetLang);
+          translateShape(children[g].asShape(), sourceLang, targetLang);
         }
       }
     }
   }
+}
+
+function translateShape(shape, sourceLang, targetLang) {
+  // Not all shapes support text (images, lines, video placeholders, etc.).
+  var textRange;
+  try {
+    textRange = shape.getText();
+  } catch (e) {
+    return;
+  }
+  if (!textRange) return;
+
+  translateTextRange(textRange, sourceLang, targetLang);
 }
 
 function translateTextRange(textRange, sourceLang, targetLang) {
